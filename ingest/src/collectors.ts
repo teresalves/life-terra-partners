@@ -11,6 +11,7 @@ export interface SourceCompany {
   revenue_year?: number;
   revenue_is_estimate?: 0 | 1;
   revenue_eur?: number;
+  fiscal_year_end_month?: number; // 1-12
   is_bcorp?: 0 | 1;
   bcorp_since?: string;
   has_esrs_report?: 0 | 1;
@@ -74,6 +75,7 @@ const UPSERT_COLUMNS = [
   "revenue_year",
   "revenue_is_estimate",
   "revenue_eur",
+  "fiscal_year_end_month",
   "is_bcorp",
   "bcorp_since",
   "has_esrs_report",
@@ -83,6 +85,7 @@ const UPSERT_COLUMNS = [
 
 /**
  * Insert new companies or update existing ones (matched on legal_id).
+ * Companies added manually on the website are never overwritten.
  * Only the columns a source actually provided are written, so the B Corp source
  * never wipes revenue that the registry source set, and vice versa.
  */
@@ -96,7 +99,8 @@ export async function upsertCompanies(db: D1Database, rows: SourceCompany[]): Pr
       db
         .prepare(
           `INSERT INTO companies (${all.join(", ")}) VALUES (${all.map(() => "?").join(", ")})
-           ON CONFLICT (legal_id) DO UPDATE SET ${cols.map((c) => `${c} = excluded.${c}`).join(", ")}`,
+           ON CONFLICT (legal_id) DO UPDATE SET ${cols.map((c) => `${c} = excluded.${c}`).join(", ")}
+           WHERE companies.origin = 'crawler'`, // never overwrite companies added by hand
         )
         .bind(row.legal_id, ...cols.map((c) => row[c])),
     );

@@ -159,6 +159,17 @@ barChart($("#chart-esrs"), {
   ],
 });
 
+barChart($("#chart-initiatives"), {
+  title: "Sustainability initiatives",
+  subtitle: "Public initiatives found on company websites, reports and news",
+  total: s.total,
+  rows: [
+    { label: "Tree planting", count: s.initiatives.tree_planting, href: "/search?initiatives=tree" },
+    { label: "Other initiatives only", count: s.initiatives.other_only, href: "/search?initiatives=any" },
+    { label: "None found", count: s.initiatives.none, href: "/search?initiatives=none" },
+  ],
+});
+
 barChart($("#chart-industry"), {
   title: "Industry (CIIU section)",
   subtitle: "A company listed under two industries counts in both · sections with no companies are hidden",

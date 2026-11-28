@@ -19,6 +19,19 @@ const OFFICER = {
   not_checked: ["Not checked", "no"],
 };
 
+const CATEGORIES = {
+  tree_planting: "Tree planting",
+  biodiversity: "Biodiversity",
+  climate_target: "Climate target",
+  renewable_energy: "Renewable energy",
+  circular_economy: "Circular economy",
+  community: "Community & giving",
+  other: "Other",
+};
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const monthName = (m, short = false) => (m >= 1 && m <= 12 ? (short ? MONTHS[m - 1].slice(0, 3) : MONTHS[m - 1]) : null);
+
 let page = 0;
 
 const money = new Intl.NumberFormat("en", { style: "currency", currency: "EUR", notation: "compact", maximumFractionDigits: 1 });
@@ -73,6 +86,8 @@ function readForm() {
     bcorp: data.get("bcorp"),
     esrs: data.get("esrs"),
     industry: data.get("industry") || "",
+    fy: data.get("fy") || "",
+    initiatives: data.get("initiatives") || "",
     hide: data.get("hide") ? "1" : "0",
     sort: $("#sort").value,
   };
@@ -88,6 +103,8 @@ function writeForm(s) {
     form.querySelector(`[name=${name}][value=${value}]`).checked = true;
   }
   form.industry.value = s.industry ?? "";
+  form.fy.value = /^(1[0-2]|[1-9]|next3|unknown)$/.test(s.fy ?? "") ? s.fy : "";
+  form.initiatives.value = ["any", "tree", "none"].includes(s.initiatives) ? s.initiatives : "";
   form.hide.checked = s.hide === "1";
   $("#sort").value = s.sort ?? "revenue_desc";
   $("#custom-range").hidden = form.band.value !== "custom";
@@ -106,6 +123,8 @@ function apiParams(s) {
   if (s.bcorp !== "any") p.set("bcorp", s.bcorp);
   if (s.esrs !== "any") p.set("esrs", s.esrs);
   if (s.industry) p.set("industry", s.industry);
+  if (s.fy) p.set("fy", s.fy);
+  if (s.initiatives) p.set("initiatives", s.initiatives);
   if (s.hide === "1") p.set("hideApproached", "true");
   p.set("sort", s.sort);
   return p;
@@ -113,7 +132,7 @@ function apiParams(s) {
 
 function syncUrl(s) {
   const q = new URLSearchParams();
-  const defaults = { band: "any", min: "", max: "", est: "1", bcorp: "any", esrs: "any", industry: "", hide: "0", sort: "revenue_desc" };
+  const defaults = { band: "any", min: "", max: "", est: "1", bcorp: "any", esrs: "any", industry: "", fy: "", initiatives: "", hide: "0", sort: "revenue_desc" };
   for (const [k, v] of Object.entries(s)) if (v !== defaults[k]) q.set(k, v);
   if (page) q.set("page", page);
   history.replaceState(null, "", q.size ? `?${q}` : location.pathname);
@@ -162,19 +181,26 @@ function render({ total, results }) {
                 el(
                   "div",
                   {},
-                  el("div", { class: "name" }, c.name, c.approached_at ? el("span", { class: "pill contacted", title: `Approached on ${fmtDate(c.approached_at)}` }, "Approached") : null),
+                  el("div", { class: "name" }, c.name, c.origin === "manual" ? el("span", { class: "pill manual", title: "Added by hand, not by the crawler" }, "Manual") : null, c.approached_at ? el("span", { class: "pill contacted", title: `Approached on ${fmtDate(c.approached_at)}` }, "Approached") : null),
                   el("div", { class: "sub" }, `${countryName(c.country)} · ${c.website_domain ?? "no website"}`),
                 ),
               ),
             ),
-            el("td", { class: "wrap sub" }, c.industry ?? "—"),
+            el("td", { class: "wrap sub industry" }, c.industry ?? "—"),
             el("td", { class: "num" }, `${c.revenue_is_estimate ? "~" : ""}${fmtMoney(c.revenue_eur)}`, c.revenue_year ? el("div", { class: "sub" }, c.revenue_year) : null),
-            el("td", {}, c.is_bcorp ? pill("B Corp", "yes") : pill("No", "no")),
-            el("td", {}, c.has_esrs_report ? pill(`ESRS ${c.esrs_report_year ?? ""}`.trim(), "yes") : pill("No", "no")),
+            el("td", { title: monthName(c.fiscal_year_end_month) ? `Fiscal year ends in ${monthName(c.fiscal_year_end_month)}` : "Fiscal year end unknown" }, monthName(c.fiscal_year_end_month, true) ?? el("span", { class: "sub" }, "—")),
+            el(
+              "td",
+              {},
+              c.is_bcorp || c.has_esrs_report
+                ? el("div", { class: "pills" }, c.is_bcorp ? pill("B Corp", "yes") : null, c.has_esrs_report ? pill(`ESRS ${c.esrs_report_year ?? ""}`.trim(), "yes") : null)
+                : el("span", { class: "sub" }, "—"),
+            ),
+            el("td", {}, initiativesCell(c)),
             el("td", {}, pill(...OFFICER[c.sustainability_officer_status])),
           ),
         )
-      : [el("tr", {}, el("td", { colspan: "6", class: "empty" }, "No companies match these filters."))]),
+      : [el("tr", {}, el("td", { colspan: "7", class: "empty" }, "No companies match these filters."))]),
   );
 
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -214,6 +240,9 @@ async function openDetail(id) {
     el("h3", {}, "Outreach"),
     outreachBlock(c),
 
+    el("h3", {}, "Sustainability initiatives"),
+    initiativesBlock(c.initiatives),
+
     el("h3", {}, "Sustainability officer"),
     el("div", {}, officerBlock(c)),
 
@@ -249,6 +278,7 @@ async function openDetail(id) {
       ? el("dl", { class: "facts" }, c.sources.map((s) => [el("dt", {}, s.field.replaceAll("_", " ")), el("dd", {}, link(safeHref(s.source_url), s.source), el("span", { class: "sub" }, ` · ${fmtDate(s.fetched_at)}`))]))
       : el("p", { class: "sub" }, "No sources recorded."),
     el("p", { class: "sub", style: "margin-top: 12px" }, `Last refreshed ${fmtDate(c.last_refreshed_at)}`),
+    c.origin === "manual" ? deleteBlock(c) : null,
   );
 }
 
@@ -257,12 +287,77 @@ function profileFacts(c, revenue) {
       "dl",
       { class: "facts" },
       el("dt", {}, "Revenue"), el("dd", {}, revenue),
+      el("dt", {}, "Fiscal year ends"), el("dd", {}, monthName(c.fiscal_year_end_month) ?? "Unknown"),
       el("dt", {}, "B Corp"), el("dd", {}, c.is_bcorp ? `Yes${c.bcorp_since ? `, since ${fmtDate(c.bcorp_since)}` : ""}` : "No"),
       el("dt", {}, "ESRS report"),
       el("dd", {}, c.has_esrs_report ? link(safeHref(c.esrs_report_url), `Yes, ${c.esrs_report_year ?? ""}`.trim()) : "No"),
       el("dt", {}, "Industry"),
       el("dd", {}, c.industries.length ? c.industries.map((i) => el("div", {}, `${i.section} ${i.section_name} › ${i.code} ${i.name}${i.is_primary ? "" : " (secondary)"}`)) : "—"),
       el("dt", {}, "Legal ID"), el("dd", {}, c.legal_id ?? "—"),
+      el("dt", {}, "Added"), el("dd", {}, c.origin === "manual" ? `Manually${c.created_by ? ` by ${c.created_by}` : ""}, ${fmtDate(c.created_at)}` : "By the crawler"),
+  );
+}
+
+/** Companies added by hand can be deleted from their card. */
+function deleteBlock(c) {
+  return el(
+    "div",
+    { class: "danger-zone" },
+    el("span", { class: "sub" }, "This company was added manually."),
+    el(
+      "button",
+      {
+        type: "button",
+        class: "danger small",
+        onclick: async () => {
+          if (!confirm(`Delete ${c.name}? This removes it and its outreach notes for everyone.`)) return;
+          const res = await fetch(`/api/companies/${c.id}`, { method: "DELETE" });
+          if (res.ok) {
+            $("#detail").close();
+            search();
+          } else {
+            alert("Could not delete the company. Try again.");
+          }
+        },
+      },
+      "Delete company",
+    ),
+  );
+}
+
+/** Results table: tree planting is called out; other initiatives are counted. */
+function initiativesCell(c) {
+  const n = c.initiative_count ?? 0;
+  if (!n) return el("span", { class: "sub" }, "—");
+  if (c.has_tree_planting) {
+    return el("div", { class: "pills" }, el("span", { class: "pill tree" }, "Tree planting"), n > 1 ? el("span", { class: "sub" }, `+${n - 1} more`) : null);
+  }
+  return el("span", { class: "pill other" }, `${n} initiative${n === 1 ? "" : "s"}`);
+}
+
+/** Company card: every initiative with a link to the page that shows it. Tree planting first. */
+function initiativesBlock(list) {
+  if (!list?.length) return el("p", { class: "sub" }, "No sustainability initiatives found yet.");
+  return el(
+    "div",
+    { class: "initiatives" },
+    list.map((i) =>
+      el(
+        "article",
+        { class: `initiative${i.category === "tree_planting" ? " is-tree" : ""}` },
+        el(
+          "div",
+          { class: "initiative-head" },
+          el("span", { class: `cat cat-${i.category}` }, CATEGORIES[i.category] ?? i.category),
+          el("span", { class: "sub" }, [i.year, i.partner ? `with ${i.partner}` : null].filter(Boolean).join(" · ")),
+        ),
+        el("div", { class: "name" }, i.title),
+        i.description ? el("p", { class: "sub" }, i.description) : null,
+        safeHref(i.source_url)
+          ? el("a", { class: "example-link", href: i.source_url, target: "_blank", rel: "noopener noreferrer", title: i.quote ?? null }, "See example ", el("span", { "aria-hidden": "true" }, "↗"))
+          : null,
+      ),
+    ),
   );
 }
 
@@ -363,6 +458,11 @@ form.addEventListener("input", (e) => {
 });
 form.addEventListener("reset", () => setTimeout(() => { writeForm({}); page = 0; search(); }));
 $("#sort").addEventListener("change", () => { page = 0; search(); });
+// A company was added (or an existing one should be shown): refresh the list and open its card
+document.addEventListener("company-changed", (e) => {
+  search();
+  if (e.detail?.id) openDetail(e.detail.id);
+});
 $("#prev").addEventListener("click", () => { page = Math.max(0, page - 1); search(); });
 $("#next").addEventListener("click", () => { page += 1; search(); });
 $("#detail").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });

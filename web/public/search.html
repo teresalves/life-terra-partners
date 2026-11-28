@@ -7,7 +7,7 @@
   <title>Partner Finder · Search</title>
   <link rel="icon" href="/img/icon.png">
   <link rel="preload" href="/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=4">
+  <link rel="stylesheet" href="/styles.css?v=8">
 </head>
 <body>
   <header class="topbar">
@@ -27,7 +27,7 @@
     </div>
   </header>
 
-  <main class="page">
+  <main class="page page-wide">
     <div class="layout">
       <aside>
         <form id="filters" class="card filters" autocomplete="off">
@@ -74,6 +74,37 @@
           </fieldset>
 
           <fieldset>
+            <legend>Fiscal year ends</legend>
+            <select name="fy" id="fy" aria-label="Fiscal year end month">
+              <option value="">Any month</option>
+              <option value="next3">Within the next 3 months</option>
+              <option value="1">January</option>
+              <option value="2">February</option>
+              <option value="3">March</option>
+              <option value="4">April</option>
+              <option value="5">May</option>
+              <option value="6">June</option>
+              <option value="7">July</option>
+              <option value="8">August</option>
+              <option value="9">September</option>
+              <option value="10">October</option>
+              <option value="11">November</option>
+              <option value="12">December</option>
+              <option value="unknown">Unknown</option>
+            </select>
+          </fieldset>
+
+          <fieldset>
+            <legend>Sustainability initiatives</legend>
+            <select name="initiatives" id="initiatives" aria-label="Sustainability initiatives">
+              <option value="">Any</option>
+              <option value="any">Has done sustainability initiatives</option>
+              <option value="tree">Has done tree planting</option>
+              <option value="none">No initiatives found</option>
+            </select>
+          </fieldset>
+
+          <fieldset>
             <legend>Industry (CIIU)</legend>
             <select name="industry" id="industry" aria-label="Industry">
               <option value="">All industries</option>
@@ -95,6 +126,8 @@
       <section>
         <div class="results-head">
           <p id="count" aria-live="polite"></p>
+          <div class="results-actions">
+          <button type="button" id="add-company" class="small"><span aria-hidden="true">+</span> Add company</button>
           <label class="sort">Sort by
             <select id="sort">
               <option value="revenue_desc">Revenue, high to low</option>
@@ -102,6 +135,7 @@
               <option value="name">Name</option>
             </select>
           </label>
+          </div>
         </div>
         <div class="card">
           <div class="table-wrap">
@@ -111,9 +145,10 @@
                   <th>Company</th>
                   <th>Industry</th>
                   <th class="num">Revenue</th>
-                  <th>B Corp</th>
-                  <th>ESRS</th>
-                  <th>Sustainability officer</th>
+                  <th title="Month the fiscal year ends">FY ends</th>
+                  <th>Certifications</th>
+                  <th>Initiatives</th>
+                  <th>Officer</th>
                 </tr>
               </thead>
               <tbody id="rows"></tbody>
@@ -141,7 +176,99 @@
     <div id="detail-body"></div>
   </dialog>
 
-  <script src="/session.js?v=4" type="module"></script>
-  <script src="/app.js?v=4" type="module"></script>
+  <dialog id="add-dialog" class="form-dialog" aria-labelledby="add-title">
+    <form id="add-form" novalidate>
+      <div class="dialog-head">
+        <div>
+          <h2 id="add-title">Add a company</h2>
+          <p class="sub">Only name and country are required. The crawler will never overwrite what you enter.</p>
+        </div>
+        <button type="button" class="close" aria-label="Close" data-close>×</button>
+      </div>
+
+      <div class="form-body">
+        <fieldset class="form-section">
+          <legend>Company</legend>
+          <div class="grid-2">
+            <label class="field span-2">Name *<input name="name" required maxlength="200" autocomplete="off"></label>
+            <label class="field">Country *<select name="country" id="add-country" required></select></label>
+            <label class="field">Legal ID (VAT or registry no.)<input name="legal_id" maxlength="64" autocomplete="off"></label>
+            <label class="field">Website<input name="website" placeholder="example.com" autocomplete="off"></label>
+            <label class="field">Industry (CIIU)<select name="industry" id="add-industry"><option value="">Unknown</option></select></label>
+            <label class="field span-2">Short description<textarea name="description" rows="2" maxlength="1000"></textarea></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-section">
+          <legend>Contact &amp; social media</legend>
+          <div class="grid-2">
+            <label class="field">Email<input name="email" type="email" autocomplete="off"></label>
+            <label class="field">Phone<input name="phone" type="tel" autocomplete="off"></label>
+            <label class="field">LinkedIn<input name="social.linkedin" placeholder="linkedin.com/company/…"></label>
+            <label class="field">Instagram<input name="social.instagram" placeholder="instagram.com/…"></label>
+            <label class="field">Facebook<input name="social.facebook" placeholder="facebook.com/…"></label>
+            <label class="field">X<input name="social.x" placeholder="x.com/…"></label>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-section">
+          <legend>Revenue &amp; fiscal year</legend>
+          <div class="grid-3">
+            <label class="field">Revenue (€M)<input name="revenue_m" type="number" min="0" step="0.1" inputmode="decimal"></label>
+            <label class="field">Revenue year<input name="revenue_year" type="number" min="1990" max="2100" step="1"></label>
+            <label class="field">Fiscal year ends<select name="fiscal_year_end_month" id="add-fy"><option value="">Unknown</option></select></label>
+          </div>
+          <label class="check"><input type="checkbox" name="revenue_is_estimate"> Revenue is an estimate</label>
+        </fieldset>
+
+        <fieldset class="form-section">
+          <legend>Certifications</legend>
+          <div class="grid-2">
+            <div class="field">B Corp certified
+              <div class="seg">
+                <label><input type="radio" name="is_bcorp" value="no" checked><span>No</span></label>
+                <label><input type="radio" name="is_bcorp" value="yes"><span>Yes</span></label>
+              </div>
+            </div>
+            <label class="field" data-show-if="is_bcorp">Certified since<input name="bcorp_since" type="date"></label>
+            <div class="field">Published an ESRS report
+              <div class="seg">
+                <label><input type="radio" name="has_esrs_report" value="no" checked><span>No</span></label>
+                <label><input type="radio" name="has_esrs_report" value="yes"><span>Yes</span></label>
+              </div>
+            </div>
+            <div class="grid-2 tight" data-show-if="has_esrs_report">
+              <label class="field">Report year<input name="esrs_report_year" type="number" min="2020" max="2100"></label>
+              <label class="field">Report link<input name="esrs_report_url" placeholder="https://…"></label>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-section">
+          <legend>Sustainability officer</legend>
+          <div class="grid-2">
+            <label class="field">Name<input name="officer.name" maxlength="200" autocomplete="off"></label>
+            <label class="field">Role<input name="officer.role" maxlength="200" placeholder="Head of Sustainability"></label>
+            <label class="field">Email<input name="officer.email" type="email" autocomplete="off"></label>
+            <label class="field">Phone<input name="officer.phone" type="tel" autocomplete="off"></label>
+            <label class="field span-2">LinkedIn<input name="officer.linkedin_url" placeholder="linkedin.com/in/…"></label>
+          </div>
+          <label class="check" id="no-officer"><input type="checkbox" name="no_officer"> I checked and this company has no sustainability officer</label>
+        </fieldset>
+      </div>
+
+      <div class="form-foot">
+        <p id="add-error" class="form-error" role="alert" hidden></p>
+        <div class="form-buttons">
+          <button type="button" class="secondary" data-close>Cancel</button>
+          <button type="submit" id="add-submit">Save company</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/session.js?v=8" type="module"></script>
+  <script src="/app.js?v=8" type="module"></script>
+  <script src="/add-company.js?v=8" type="module"></script>
 </body>
 </html>

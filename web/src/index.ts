@@ -1,3 +1,4 @@
+import { createCompany, deleteManualCompany } from "./manual";
 import { checkCredentials, clearCookie, currentUser, sessionCookie, type AuthEnv } from "./auth";
 
 export interface Env extends AuthEnv {
@@ -58,6 +59,10 @@ export default {
       const a = path.match(/^\/api\/companies\/(\d+)\/approach$/);
       if (a && method === "PUT") return await markApproached(req, Number(a[1]), env, user);
       if (a && method === "DELETE") return await unmarkApproached(Number(a[1]), env, user);
+
+      if (path === "/api/companies" && method === "POST") return await createCompany(req, env.DB, user);
+      const d = path.match(/^\/api\/companies\/(\d+)$/);
+      if (d && method === "DELETE") return await deleteManualCompany(Number(d[1]), env.DB);
 
       return json({ error: "Not found" }, 404);
     } catch (err) {
@@ -164,8 +169,28 @@ function buildFilters(p: URLSearchParams, user: string): Filters {
   yesNo("bcorp", "c.is_bcorp");
   yesNo("esrs", "c.has_esrs_report");
 
+  // Sustainability initiatives: any / tree planting specifically / none found
+  const initiatives = p.get("initiatives");
+  if (initiatives === "any") where.push("EXISTS (SELECT 1 FROM company_initiatives x WHERE x.company_id = c.id)");
+  else if (initiatives === "tree") where.push("EXISTS (SELECT 1 FROM company_initiatives x WHERE x.company_id = c.id AND x.category = 'tree_planting')");
+  else if (initiatives === "none") where.push("NOT EXISTS (SELECT 1 FROM company_initiatives x WHERE x.company_id = c.id)");
+
   // Industry: a section letter (A-U) matches every division/class under it;
   // a numeric code matches itself and everything below it (prefix match).
+  // Fiscal year end: a month (1-12), "next3" = ends this month or in the next two, or "unknown"
+  const fy = p.get("fy");
+  if (fy && /^(1[0-2]|[1-9])$/.test(fy)) {
+    where.push("c.fiscal_year_end_month = ?");
+    args.push(Number(fy));
+  } else if (fy === "next3") {
+    const now = new Date().getUTCMonth(); // 0-11
+    const months = [0, 1, 2].map((k) => ((now + k) % 12) + 1);
+    where.push("c.fiscal_year_end_month IN (?, ?, ?)");
+    args.push(...months);
+  } else if (fy === "unknown") {
+    where.push("c.fiscal_year_end_month IS NULL");
+  }
+
   const industry = p.get("industry");
   if (industry && /^[A-U]$/.test(industry)) {
     where.push(
@@ -184,6 +209,9 @@ const PRIMARY_INDUSTRY_SQL = `(SELECT i.code || ' · ' || i.name FROM company_in
    JOIN industries i ON i.code = ci.industry_code
    WHERE ci.company_id = c.id ORDER BY ci.is_primary DESC, ci.industry_code LIMIT 1)`;
 
+const INITIATIVE_COUNT_SQL = `(SELECT COUNT(*) FROM company_initiatives x WHERE x.company_id = c.id)`;
+const TREE_PLANTING_SQL = `EXISTS (SELECT 1 FROM company_initiatives x WHERE x.company_id = c.id AND x.category = 'tree_planting')`;
+
 // ---------- Handlers ----------
 
 async function searchCompanies(p: URLSearchParams, env: Env, user: string): Promise<Response> {
@@ -196,8 +224,10 @@ async function searchCompanies(p: URLSearchParams, env: Env, user: string): Prom
     env.DB.prepare(`SELECT COUNT(*) AS n FROM companies c ${where}`).bind(...args),
     env.DB.prepare(
       `SELECT c.id, c.name, c.country, c.website_domain, c.revenue_eur, c.revenue_year,
-              c.revenue_is_estimate, c.is_bcorp, c.has_esrs_report, c.esrs_report_year,
+              c.fiscal_year_end_month, c.revenue_is_estimate, c.origin, c.is_bcorp, c.has_esrs_report, c.esrs_report_year,
               c.sustainability_officer_status, ${PRIMARY_INDUSTRY_SQL} AS industry,
+              ${INITIATIVE_COUNT_SQL} AS initiative_count,
+              ${TREE_PLANTING_SQL} AS has_tree_planting,
               (SELECT a.approached_at FROM approaches a WHERE a.username = ? AND a.company_id = c.id) AS approached_at
        FROM companies c ${where}
        ORDER BY ${order}
@@ -210,7 +240,7 @@ async function searchCompanies(p: URLSearchParams, env: Env, user: string): Prom
 }
 
 async function getCompany(id: number, env: Env, user: string): Promise<Response> {
-  const [company, contacts, social, industries, sources, approach] = await env.DB.batch([
+  const [company, contacts, social, industries, sources, approach, initiatives] = await env.DB.batch([
     env.DB.prepare("SELECT * FROM companies WHERE id = ?").bind(id),
     env.DB.prepare(
       "SELECT name, role, email, phone, linkedin_url, source_url, collected_at FROM company_contacts WHERE company_id = ? ORDER BY id",
@@ -225,6 +255,10 @@ async function getCompany(id: number, env: Env, user: string): Promise<Response>
     ).bind(id),
     env.DB.prepare("SELECT field, source, source_url, fetched_at FROM field_sources WHERE company_id = ? ORDER BY field").bind(id),
     env.DB.prepare("SELECT approached_at, note FROM approaches WHERE username = ? AND company_id = ?").bind(user, id),
+    env.DB.prepare(
+      `SELECT category, title, description, partner, year, source_url, quote FROM company_initiatives
+       WHERE company_id = ? ORDER BY category = 'tree_planting' DESC, year DESC, id`,
+    ).bind(id),
   ]);
 
   if (!company.results.length) return json({ error: "Not found" }, 404);
@@ -235,6 +269,7 @@ async function getCompany(id: number, env: Env, user: string): Promise<Response>
     industries: industries.results,
     sources: sources.results,
     approach: approach.results[0] ?? null,
+    initiatives: initiatives.results,
   });
 }
 
@@ -276,7 +311,7 @@ async function stats(env: Env): Promise<Response> {
     return `IFNULL(SUM(${conds.join(" AND ")}), 0) AS band_${i}`;
   }).join(",\n");
 
-  const [totals, sections] = await env.DB.batch([
+  const [totals, sections, inits] = await env.DB.batch([
     env.DB.prepare(
       `SELECT COUNT(*) AS total,
               COUNT(DISTINCT country) AS countries,
@@ -298,6 +333,11 @@ async function stats(env: Env): Promise<Response> {
        GROUP BY s.code, s.name
        ORDER BY count DESC, s.code`,
     ),
+    env.DB.prepare(
+      `SELECT COUNT(DISTINCT company_id) AS any_initiative,
+              COUNT(DISTINCT CASE WHEN category = 'tree_planting' THEN company_id END) AS tree_planting
+       FROM company_initiatives`,
+    ),
   ]);
 
   const t = totals.results[0] as Record<string, number | string | null>;
@@ -314,6 +354,14 @@ async function stats(env: Env): Promise<Response> {
     esrs: { yes: Number(t.esrs_yes), no: total - Number(t.esrs_yes) },
     officer_found: Number(t.officer_found),
     industries: sections.results,
+    initiatives: (() => {
+      const r = inits.results[0] as { any_initiative: number; tree_planting: number };
+      return {
+        tree_planting: r.tree_planting,
+        other_only: r.any_initiative - r.tree_planting,
+        none: total - r.any_initiative,
+      };
+    })(),
   });
 }
 
@@ -322,9 +370,12 @@ async function exportCsv(p: URLSearchParams, env: Env, user: string): Promise<Re
   const order = SORTS[p.get("sort") ?? ""] ?? SORTS.revenue_desc;
   const { results } = await env.DB.prepare(
     `SELECT c.name, c.country, c.website_domain AS website, c.email, c.phone, c.description,
-            c.revenue_eur, c.revenue_year, c.revenue_is_estimate, c.is_bcorp, c.has_esrs_report,
+            c.revenue_eur, c.revenue_year, c.revenue_is_estimate, c.fiscal_year_end_month, c.is_bcorp, c.has_esrs_report,
             c.esrs_report_year, ${PRIMARY_INDUSTRY_SQL} AS industry,
             c.sustainability_officer_status,
+            ${TREE_PLANTING_SQL} AS has_tree_planting,
+            (SELECT GROUP_CONCAT(x.title || COALESCE(' (' || x.year || ')', ''), '; ')
+               FROM company_initiatives x WHERE x.company_id = c.id) AS sustainability_initiatives,
             (SELECT GROUP_CONCAT(k.name || ' (' || COALESCE(k.role, '') || ') ' || COALESCE(k.email, ''), '; ')
                FROM company_contacts k WHERE k.company_id = c.id) AS sustainability_contacts
      FROM companies c ${where}

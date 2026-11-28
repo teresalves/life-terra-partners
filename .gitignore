@@ -2,3 +2,5 @@ node_modules/
 .wrangler/
 .dev.vars
 seed/seed.sql
+seed/seed-initiatives.sql
+seed/seed-fiscal.sql
