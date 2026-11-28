@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Partner Finder · Overview</title>
+  <link rel="icon" href="/img/icon.png">
+  <link rel="preload" href="/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css?v=3">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <img src="/img/life-terra-logo.png" alt="Life Terra" width="59" height="52">
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="brand-name">Partner Finder<span class="brand-tag">Donor &amp; partner research</span></span>
+      </a>
+      <nav class="tabs" aria-label="Pages">
+        <a href="/" aria-current="page">Overview</a>
+        <a href="/search">Search</a>
+      </nav>
+      <p id="meta" class="meta"></p>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="card hero" aria-labelledby="total-label">
+      <div>
+        <p id="total-label" class="hero-label">Companies found</p>
+        <p id="total" class="hero-figure">—</p>
+        <p id="total-sub" class="hero-sub"></p>
+        <a class="button" href="/search">Search companies <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="kpis" id="kpis"></div>
+    </section>
+
+    <div class="section-title">
+      <h2>Breakdown by filter</h2>
+      <p class="sub">Click a bar to open those companies in Search</p>
+    </div>
+
+    <div class="chart-grid">
+      <section class="card chart" id="chart-revenue" style="grid-area: revenue"></section>
+      <section class="card chart" id="chart-bcorp" style="grid-area: bcorp"></section>
+      <section class="card chart" id="chart-esrs" style="grid-area: esrs"></section>
+      <section class="card chart" id="chart-industry" style="grid-area: industry"></section>
+    </div>
+  </main>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <script src="/stats.js?v=3" type="module"></script>
+</body>
+</html>

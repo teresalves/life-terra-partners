@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Partner Finder · Search</title>
+  <link rel="icon" href="/img/icon.png">
+  <link rel="preload" href="/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css?v=3">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <img src="/img/life-terra-logo.png" alt="Life Terra" width="59" height="52">
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="brand-name">Partner Finder<span class="brand-tag">Donor &amp; partner research</span></span>
+      </a>
+      <nav class="tabs" aria-label="Pages">
+        <a href="/">Overview</a>
+        <a href="/search" aria-current="page">Search</a>
+      </nav>
+      <p id="meta" class="meta"></p>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="layout">
+      <aside>
+        <form id="filters" class="card filters" autocomplete="off">
+          <div class="filters-head">
+            <h2>Filters</h2>
+            <button type="reset" class="link-button">Clear all</button>
+          </div>
+
+          <fieldset>
+            <legend>Revenue (EUR)</legend>
+            <select name="band" id="band" aria-label="Revenue band">
+              <option value="any">Any revenue</option>
+              <option value="lt1">Under €1M</option>
+              <option value="1to2">€1M – €2M</option>
+              <option value="2to10">€2M – €10M</option>
+              <option value="10to50">€10M – €50M</option>
+              <option value="50to400">€50M – €400M</option>
+              <option value="gt400">€400M and more</option>
+              <option value="custom">Custom range…</option>
+            </select>
+            <div id="custom-range" class="range" hidden>
+              <label>Min (€M) <input type="number" name="min" min="0" step="0.1" inputmode="decimal"></label>
+              <label>Max (€M) <input type="number" name="max" min="0" step="0.1" inputmode="decimal"></label>
+            </div>
+            <label class="check"><input type="checkbox" name="est" checked> Include estimated revenue</label>
+          </fieldset>
+
+          <fieldset>
+            <legend>B Corp</legend>
+            <div class="seg">
+              <label><input type="radio" name="bcorp" value="any" checked><span>Any</span></label>
+              <label><input type="radio" name="bcorp" value="yes"><span>Yes</span></label>
+              <label><input type="radio" name="bcorp" value="no"><span>No</span></label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>ESRS report</legend>
+            <div class="seg">
+              <label><input type="radio" name="esrs" value="any" checked><span>Any</span></label>
+              <label><input type="radio" name="esrs" value="yes"><span>Yes</span></label>
+              <label><input type="radio" name="esrs" value="no"><span>No</span></label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Industry (CIIU)</legend>
+            <select name="industry" id="industry" aria-label="Industry">
+              <option value="">All industries</option>
+            </select>
+          </fieldset>
+
+          <a id="export" class="button secondary" href="/api/companies.csv" download>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m0 0L5 7m3 3 3-3M3 12.5h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Export CSV
+          </a>
+        </form>
+      </aside>
+
+      <section>
+        <div class="results-head">
+          <p id="count" aria-live="polite"></p>
+          <label class="sort">Sort by
+            <select id="sort">
+              <option value="revenue_desc">Revenue, high to low</option>
+              <option value="revenue_asc">Revenue, low to high</option>
+              <option value="name">Name</option>
+            </select>
+          </label>
+        </div>
+        <div class="card">
+          <div class="table-wrap">
+            <table class="results">
+              <thead>
+                <tr>
+                  <th>Company</th>
+                  <th>Industry</th>
+                  <th class="num">Revenue</th>
+                  <th>B Corp</th>
+                  <th>ESRS</th>
+                  <th>Sustainability officer</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <nav class="pager" aria-label="Pagination">
+            <button id="prev" class="secondary" type="button">← Previous</button>
+            <span id="page-info"></span>
+            <button id="next" class="secondary" type="button">Next →</button>
+          </nav>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-head">
+      <span class="avatar" id="detail-avatar" aria-hidden="true"></span>
+      <div>
+        <h2 id="detail-title"></h2>
+        <p class="sub" id="detail-sub"></p>
+      </div>
+      <button type="button" class="close" aria-label="Close" onclick="this.closest('dialog').close()">×</button>
+    </div>
+    <div id="detail-body"></div>
+  </dialog>
+
+  <script src="/app.js?v=3" type="module"></script>
+</body>
+</html>

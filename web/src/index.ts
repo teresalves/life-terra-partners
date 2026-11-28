@@ -1,0 +1,269 @@
+export interface Env {
+  DB: D1Database;
+  ASSETS: Fetcher;
+}
+
+const PAGE_SIZE_MAX = 100;
+const CSV_ROW_LIMIT = 5000;
+
+const SORTS: Record<string, string> = {
+  revenue_desc: "c.revenue_eur IS NULL, c.revenue_eur DESC, c.name",
+  revenue_asc: "c.revenue_eur IS NULL, c.revenue_eur ASC, c.name",
+  name: "c.name COLLATE NOCASE",
+};
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
+    if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+
+    try {
+      const path = url.pathname;
+      if (path === "/api/industries") return await listIndustries(env);
+      if (path === "/api/meta") return await meta(env);
+      if (path === "/api/stats") return await stats(env);
+      if (path === "/api/companies") return await searchCompanies(url.searchParams, env);
+      if (path === "/api/companies.csv") return await exportCsv(url.searchParams, env);
+      const m = path.match(/^\/api\/companies\/(\d+)$/);
+      if (m) return await getCompany(Number(m[1]), env);
+      return json({ error: "Not found" }, 404);
+    } catch (err) {
+      console.error(err);
+      return json({ error: "Internal error" }, 500);
+    }
+  },
+} satisfies ExportedHandler<Env>;
+
+// ---------- Filters (deterministic: every value is bound, never interpolated) ----------
+
+interface Filters {
+  where: string;
+  args: unknown[];
+}
+
+function buildFilters(p: URLSearchParams): Filters {
+  const where: string[] = [];
+  const args: unknown[] = [];
+
+  const num = (key: string): number | null => {
+    const v = p.get(key);
+    if (v === null || v.trim() === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+
+  const min = num("minRevenue");
+  const max = num("maxRevenue");
+  if (min !== null) {
+    where.push("c.revenue_eur >= ?");
+    args.push(min);
+  }
+  if (max !== null) {
+    where.push("c.revenue_eur < ?");
+    args.push(max);
+  }
+  if ((min !== null || max !== null) && p.get("includeEstimates") === "false") {
+    where.push("c.revenue_is_estimate = 0");
+  }
+
+  const yesNo = (key: string, column: string) => {
+    const v = p.get(key);
+    if (v === "yes" || v === "no") {
+      where.push(`${column} = ?`);
+      args.push(v === "yes" ? 1 : 0);
+    }
+  };
+  yesNo("bcorp", "c.is_bcorp");
+  yesNo("esrs", "c.has_esrs_report");
+
+  // Industry: a section letter (A-U) matches every division/class under it;
+  // a numeric code matches itself and everything below it (prefix match).
+  const industry = p.get("industry");
+  if (industry && /^[A-U]$/.test(industry)) {
+    where.push(
+      "c.id IN (SELECT ci.company_id FROM company_industries ci JOIN industries i ON i.code = ci.industry_code WHERE i.section = ?)",
+    );
+    args.push(industry);
+  } else if (industry && /^\d{2,4}$/.test(industry)) {
+    where.push("c.id IN (SELECT company_id FROM company_industries WHERE industry_code LIKE ?)");
+    args.push(`${industry}%`);
+  }
+
+  return { where: where.length ? `WHERE ${where.join(" AND ")}` : "", args };
+}
+
+const PRIMARY_INDUSTRY_SQL = `(SELECT i.code || ' · ' || i.name FROM company_industries ci
+   JOIN industries i ON i.code = ci.industry_code
+   WHERE ci.company_id = c.id ORDER BY ci.is_primary DESC, ci.industry_code LIMIT 1)`;
+
+// ---------- Handlers ----------
+
+async function searchCompanies(p: URLSearchParams, env: Env): Promise<Response> {
+  const { where, args } = buildFilters(p);
+  const pageSize = Math.min(PAGE_SIZE_MAX, Math.max(1, Number(p.get("pageSize")) || 25));
+  const page = Math.max(0, Math.floor(Number(p.get("page")) || 0));
+  const order = SORTS[p.get("sort") ?? ""] ?? SORTS.revenue_desc;
+
+  const [count, rows] = await env.DB.batch([
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM companies c ${where}`).bind(...args),
+    env.DB.prepare(
+      `SELECT c.id, c.name, c.country, c.website_domain, c.revenue_eur, c.revenue_year,
+              c.revenue_is_estimate, c.is_bcorp, c.has_esrs_report, c.esrs_report_year,
+              c.sustainability_officer_status, ${PRIMARY_INDUSTRY_SQL} AS industry
+       FROM companies c ${where}
+       ORDER BY ${order}
+       LIMIT ? OFFSET ?`,
+    ).bind(...args, pageSize, page * pageSize),
+  ]);
+
+  const total = (count.results[0] as { n: number }).n;
+  return json({ total, page, pageSize, results: rows.results });
+}
+
+async function getCompany(id: number, env: Env): Promise<Response> {
+  const [company, contacts, social, industries, sources] = await env.DB.batch([
+    env.DB.prepare("SELECT * FROM companies WHERE id = ?").bind(id),
+    env.DB.prepare(
+      "SELECT name, role, email, phone, linkedin_url, source_url, collected_at FROM company_contacts WHERE company_id = ? ORDER BY id",
+    ).bind(id),
+    env.DB.prepare("SELECT platform, url FROM company_social WHERE company_id = ? ORDER BY platform").bind(id),
+    env.DB.prepare(
+      `SELECT i.code, i.level, i.name, s.name AS section_name, i.section, ci.is_primary
+       FROM company_industries ci
+       JOIN industries i ON i.code = ci.industry_code
+       JOIN industries s ON s.code = i.section
+       WHERE ci.company_id = ? ORDER BY ci.is_primary DESC, i.code`,
+    ).bind(id),
+    env.DB.prepare("SELECT field, source, source_url, fetched_at FROM field_sources WHERE company_id = ? ORDER BY field").bind(id),
+  ]);
+
+  if (!company.results.length) return json({ error: "Not found" }, 404);
+  return json({
+    ...(company.results[0] as Record<string, unknown>),
+    contacts: contacts.results,
+    social: social.results,
+    industries: industries.results,
+    sources: sources.results,
+  });
+}
+
+async function listIndustries(env: Env): Promise<Response> {
+  const { results } = await env.DB.prepare(
+    `SELECT i.code, i.level, i.parent_code, i.section, i.name,
+            (SELECT COUNT(DISTINCT ci.company_id) FROM company_industries ci
+               JOIN industries x ON x.code = ci.industry_code
+              WHERE (i.level = 'section' AND x.section = i.code)
+                 OR (i.level <> 'section' AND ci.industry_code LIKE i.code || '%')) AS company_count
+     FROM industries i
+     WHERE i.level IN ('section', 'division')
+     ORDER BY i.section, CASE i.level WHEN 'section' THEN 0 ELSE 1 END, i.code`,
+  ).all();
+  return json(results, 200, { "Cache-Control": "public, max-age=300" });
+}
+
+async function meta(env: Env): Promise<Response> {
+  const [counts, run] = await env.DB.batch([
+    env.DB.prepare("SELECT COUNT(*) AS companies, MAX(last_refreshed_at) AS last_refreshed_at FROM companies"),
+    env.DB.prepare("SELECT started_at, finished_at, status FROM job_runs ORDER BY id DESC LIMIT 1"),
+  ]);
+  return json({ ...(counts.results[0] as object), last_job_run: run.results[0] ?? null });
+}
+
+// Same bands as the search page's revenue filter (min inclusive, max exclusive)
+const REVENUE_BANDS: { key: string; label: string; min: number | null; max: number | null }[] = [
+  { key: "lt1", label: "Under €1M", min: null, max: 1e6 },
+  { key: "1to2", label: "€1M – €2M", min: 1e6, max: 2e6 },
+  { key: "2to10", label: "€2M – €10M", min: 2e6, max: 1e7 },
+  { key: "10to50", label: "€10M – €50M", min: 1e7, max: 5e7 },
+  { key: "50to400", label: "€50M – €400M", min: 5e7, max: 4e8 },
+  { key: "gt400", label: "€400M and more", min: 4e8, max: null },
+];
+
+async function stats(env: Env): Promise<Response> {
+  const bandSql = REVENUE_BANDS.map((b, i) => {
+    const conds = [b.min !== null ? `revenue_eur >= ${b.min}` : null, b.max !== null ? `revenue_eur < ${b.max}` : null].filter(Boolean);
+    return `IFNULL(SUM(${conds.join(" AND ")}), 0) AS band_${i}`;
+  }).join(",\n");
+
+  const [totals, sections] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT COUNT(*) AS total,
+              COUNT(DISTINCT country) AS countries,
+              ${bandSql},
+              IFNULL(SUM(revenue_eur IS NULL), 0) AS band_unknown,
+              IFNULL(SUM(is_bcorp = 1), 0) AS bcorp_yes,
+              IFNULL(SUM(has_esrs_report = 1), 0) AS esrs_yes,
+              IFNULL(SUM(sustainability_officer_status = 'found'), 0) AS officer_found,
+              MAX(last_refreshed_at) AS last_refreshed_at
+       FROM companies`,
+    ),
+    // Counted the same way as the industry filter: a company appears under every section it is listed in
+    env.DB.prepare(
+      `SELECT s.code, s.name, COUNT(DISTINCT ci.company_id) AS count
+       FROM industries s
+       LEFT JOIN industries i ON i.section = s.code
+       LEFT JOIN company_industries ci ON ci.industry_code = i.code
+       WHERE s.level = 'section'
+       GROUP BY s.code, s.name
+       ORDER BY count DESC, s.code`,
+    ),
+  ]);
+
+  const t = totals.results[0] as Record<string, number | string | null>;
+  const total = Number(t.total);
+  return json({
+    total,
+    countries: Number(t.countries),
+    last_refreshed_at: t.last_refreshed_at,
+    revenue: [
+      ...REVENUE_BANDS.map((b, i) => ({ key: b.key, label: b.label, count: Number(t[`band_${i}`]) })),
+      { key: "unknown", label: "Unknown", count: Number(t.band_unknown) },
+    ],
+    bcorp: { yes: Number(t.bcorp_yes), no: total - Number(t.bcorp_yes) },
+    esrs: { yes: Number(t.esrs_yes), no: total - Number(t.esrs_yes) },
+    officer_found: Number(t.officer_found),
+    industries: sections.results,
+  });
+}
+
+async function exportCsv(p: URLSearchParams, env: Env): Promise<Response> {
+  const { where, args } = buildFilters(p);
+  const order = SORTS[p.get("sort") ?? ""] ?? SORTS.revenue_desc;
+  const { results } = await env.DB.prepare(
+    `SELECT c.name, c.country, c.website_domain AS website, c.email, c.phone, c.description,
+            c.revenue_eur, c.revenue_year, c.revenue_is_estimate, c.is_bcorp, c.has_esrs_report,
+            c.esrs_report_year, ${PRIMARY_INDUSTRY_SQL} AS industry,
+            c.sustainability_officer_status,
+            (SELECT GROUP_CONCAT(k.name || ' (' || COALESCE(k.role, '') || ') ' || COALESCE(k.email, ''), '; ')
+               FROM company_contacts k WHERE k.company_id = c.id) AS sustainability_contacts
+     FROM companies c ${where}
+     ORDER BY ${order}
+     LIMIT ?`,
+  )
+    .bind(...args, CSV_ROW_LIMIT)
+    .all<Record<string, unknown>>();
+
+  const columns = results.length ? Object.keys(results[0]) : ["name"];
+  const lines = [columns.join(","), ...results.map((r) => columns.map((k) => csvCell(r[k])).join(","))];
+  return new Response(lines.join("\r\n"), {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="partner-finder.csv"',
+    },
+  });
+}
+
+// ---------- Helpers ----------
+
+function csvCell(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  let s = String(v);
+  // Stop spreadsheet apps from treating scraped text as a formula
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return Response.json(body, { status, headers });
+}

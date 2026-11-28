@@ -1,0 +1,24 @@
+{
+  "name": "life-terra-partner-finder",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "seed:generate": "node seed/generate-seed.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply partner-finder --local -c web/wrangler.jsonc --persist-to .wrangler/state",
+    "db:seed:local": "npm run seed:generate && wrangler d1 execute partner-finder --local -c web/wrangler.jsonc --persist-to .wrangler/state --file seed/seed.sql",
+    "db:migrate:remote": "wrangler d1 migrations apply partner-finder --remote -c web/wrangler.jsonc",
+    "db:seed:remote": "npm run seed:generate && wrangler d1 execute partner-finder --remote -c web/wrangler.jsonc --file seed/seed.sql",
+    "dev:web": "wrangler dev -c web/wrangler.jsonc --persist-to .wrangler/state",
+    "dev:ingest": "wrangler dev -c ingest/wrangler.jsonc --persist-to .wrangler/state --test-scheduled --port 8788",
+    "deploy:web": "wrangler deploy -c web/wrangler.jsonc",
+    "deploy:ingest": "wrangler deploy -c ingest/wrangler.jsonc",
+    "deploy": "npm run deploy:web && npm run deploy:ingest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261128.1",
+    "@fontsource-variable/outfit": "^5.3.0",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.169.0"
+  }
+}

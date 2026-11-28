@@ -1,0 +1,24 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "partner-finder-web",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+
+  // Static frontend in ./public. Only /api/* runs the Worker; everything else is served as a file.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "partner-finder",
+      // Replace with the id printed by `npx wrangler d1 create partner-finder` (same id in ingest/wrangler.jsonc)
+      "database_id": "3e987807-c94d-4ae4-ae6c-5a217cc89336",
+      "migrations_dir": "../migrations"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "partner-finder-ingest",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+
+  // Mondays 03:00 UTC: starts the ingestion Workflow
+  "triggers": { "crons": ["0 3 * * 1"] },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "partner-finder",
+      // Same id as web/wrangler.jsonc
+      "database_id": "3e987807-c94d-4ae4-ae6c-5a217cc89336",
+      "migrations_dir": "../migrations"
+    }
+  ],
+
+  "workflows": [
+    {
+      "name": "partner-finder-ingest",
+      "binding": "INGEST_WORKFLOW",
+      "class_name": "IngestWorkflow"
+    }
+  ],
+
+  // One message per company to enrich. Failed messages go to the dead-letter queue after 3 retries.
+  "queues": {
+    "producers": [{ "binding": "ENRICH_QUEUE", "queue": "partner-finder-enrich" }],
+    "consumers": [
+      {
+        "queue": "partner-finder-enrich",
+        "max_batch_size": 10,
+        "max_batch_timeout": 30,
+        "max_retries": 3,
+        "dead_letter_queue": "partner-finder-enrich-dlq"
+      }
+    ]
+  },
+
+  "vars": {
+    "STALE_AFTER_DAYS": "30",
+    "MAX_COMPANIES_PER_RUN": "500",
+    "USER_AGENT": "LifeTerraPartnerFinder/0.1"
+  }
+}
