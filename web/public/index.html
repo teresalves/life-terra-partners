@@ -7,7 +7,7 @@
   <title>Partner Finder · Overview</title>
   <link rel="icon" href="/img/icon.png">
   <link rel="preload" href="/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css?v=3">
+  <link rel="stylesheet" href="/styles.css?v=4">
 </head>
 <body>
   <header class="topbar">
@@ -20,8 +20,10 @@
       <nav class="tabs" aria-label="Pages">
         <a href="/" aria-current="page">Overview</a>
         <a href="/search">Search</a>
+        <a href="/me">My outreach</a>
       </nav>
       <p id="meta" class="meta"></p>
+      <div class="user"><span id="user-name" class="user-name"></span><button id="logout" type="button" class="link-button">Log out</button></div>
     </div>
   </header>
 
@@ -50,6 +52,7 @@
   </main>
 
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
-  <script src="/stats.js?v=3" type="module"></script>
+  <script src="/session.js?v=4" type="module"></script>
+  <script src="/stats.js?v=4" type="module"></script>
 </body>
 </html>

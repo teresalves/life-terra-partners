@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Partner Finder · Log in</title>
+  <link rel="icon" href="/img/icon.png">
+  <link rel="preload" href="/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css?v=4">
+</head>
+<body class="login-body">
+  <main class="login-wrap">
+    <form id="login" class="card login-card" novalidate>
+      <img src="/img/life-terra-logo.png" alt="Life Terra" class="login-logo" width="91" height="80">
+      <h1>Partner Finder</h1>
+      <p class="sub">Log in to find and track donors and partners.</p>
+
+      <label class="field">Username
+        <input name="username" autocomplete="username" required autofocus>
+      </label>
+      <label class="field">Password
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+
+      <p id="error" class="form-error" role="alert" hidden></p>
+      <button type="submit" class="login-submit">Log in</button>
+    </form>
+  </main>
+  <script src="/login.js?v=4" type="module"></script>
+</body>
+</html>

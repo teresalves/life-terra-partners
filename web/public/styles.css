@@ -397,6 +397,68 @@ dialog::backdrop { background: rgb(21 36 28 / 0.35); backdrop-filter: blur(2px);
 .company-cell { min-width: 230px; }
 .chip:hover { border-color: var(--brand); color: var(--brand-ink); }
 
+/* ---------- User menu ---------- */
+
+.user { display: flex; align-items: center; gap: 12px; padding-left: 16px; border-left: 1px solid var(--border); white-space: nowrap; }
+.user-name { font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+.user-name:not(:empty)::before {
+  content: "";
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--brand-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='9' r='4' fill='none' stroke='%2317804d' stroke-width='1.8'/%3E%3Cpath d='M4.5 20c1.4-3.6 4.2-5.4 7.5-5.4s6.1 1.8 7.5 5.4' fill='none' stroke='%2317804d' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center / 16px;
+}
+.meta + .user { margin-left: 4px; }
+
+/* ---------- Login ---------- */
+
+.login-body { min-height: 100vh; display: grid; place-items: center; background: radial-gradient(1200px 600px at 50% -10%, var(--brand-soft), var(--bg) 60%); }
+.login-wrap { width: 100%; padding: 24px 16px; display: grid; place-items: center; }
+.login-card { width: min(400px, 100%); padding: 36px 32px 32px; display: grid; gap: 14px; text-align: center; }
+.login-logo { justify-self: center; height: 80px; width: auto; margin-bottom: 4px; }
+.login-card h1 { margin: 0; font-size: 24px; font-weight: 600; }
+.login-card > .sub { margin: -6px 0 8px; font-size: 14px; }
+.field { display: grid; gap: 6px; text-align: left; font-size: 13px; font-weight: 600; color: var(--muted); }
+.field input {
+  padding: 11px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font: 400 15px var(--font-body);
+  color: var(--text);
+  background: var(--surface);
+}
+.field input:hover { border-color: var(--faint); }
+.field input:focus { outline: 2px solid var(--brand-ink); outline-offset: 0; border-color: transparent; }
+.form-error { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: #fdecec; color: #a3231f; font-size: 13px; text-align: left; }
+.login-submit { width: 100%; padding: 11px 16px; margin-top: 4px; font-size: 15px; }
+
+/* ---------- Outreach ---------- */
+
+.pill.contacted { background: #eef2fb; color: #2d4f9e; margin-left: 8px; vertical-align: 1px; font-size: 11px; padding: 2px 8px; }
+.outreach-box { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; }
+.outreach-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.outreach-row .pill.contacted { margin-left: 0; }
+.outreach-box > .sub { margin: 0; }
+.outreach-note { margin: 0; font-size: 14px; color: var(--text); white-space: pre-wrap; }
+.note-inline, .note-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font: 14px var(--font-body);
+  color: var(--text);
+  background: var(--surface);
+}
+.note-input { width: 100%; min-width: 220px; resize: vertical; }
+.note-inline:focus, .note-input:focus { outline: 2px solid var(--brand-ink); outline-offset: 0; border-color: transparent; }
+button.small, .button.small { padding: 6px 14px; font-size: 13px; flex: 0 0 auto; }
+.results.outreach tbody tr, .results tr.static { cursor: default; }
+.note-cell { min-width: 260px; }
+.saved { display: block; margin-top: 4px; color: var(--brand-ink); }
+.check.toggle { margin-top: 0; color: var(--text); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 960px) {
@@ -409,6 +471,8 @@ dialog::backdrop { background: rgb(21 36 28 / 0.35); backdrop-filter: blur(2px);
   .brand img { height: 44px; }
   .brand-tag { display: none; }
   .meta { order: 3; width: 100%; margin: 0; }
+  .user { order: 4; width: 100%; border-left: 0; padding-left: 0; justify-content: space-between; }
+  .tabs a { padding: 6px 12px; }
   .tabs { margin-left: auto; }
   .page { padding: 20px 16px 40px; }
   .hero { padding: 24px 20px; }

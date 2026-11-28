@@ -19,7 +19,20 @@ seed/                dummy data generator (seed.sql is generated, not committed)
 ## Pages
 
 - `/` overview: total companies, then a bar chart per filter. Clicking a bar opens the search with that filter applied.
-- `/search` the filterable company list and company cards.
+- `/search` the filterable company list and company cards. "Hide companies I've approached" removes companies on your outreach list.
+- `/me` My outreach: companies you've marked as approached, with a date and an editable note.
+- `/login` everything else requires logging in.
+
+## Login
+
+One user, checked against Worker secrets: `ADMIN_USERNAME`, `ADMIN_PASSWORD`, plus `SESSION_SECRET` (random, signs the session cookie; sessions last 7 days).
+Locally they live in `web/.dev.vars` (git-ignored). In production:
+
+```bash
+npx wrangler secret put ADMIN_USERNAME -c web/wrangler.jsonc
+npx wrangler secret put ADMIN_PASSWORD -c web/wrangler.jsonc
+openssl rand -hex 32 | npx wrangler secret put SESSION_SECRET -c web/wrangler.jsonc
+```
 
 ## API (web Worker)
 
@@ -30,8 +43,12 @@ seed/                dummy data generator (seed.sql is generated, not committed)
 | `GET /api/companies.csv?…same filters…` | CSV export (max 5,000 rows) |
 | `GET /api/industries` | CIIU sections and divisions with company counts |
 | `GET /api/meta` | Company count and last job run |
+| `POST /api/login`, `POST /api/logout`, `GET /api/session` | Login session (cookie) |
+| `GET /api/approaches` | My outreach list |
+| `PUT` / `DELETE /api/companies/:id/approach` | Mark or unmark a company as approached (`{"note": "…"}`) |
 | `GET /api/stats` | Overview page: total, and counts by revenue band, B Corp, ESRS and CIIU section |
 
+All endpoints except login require the session cookie. `hideApproached=true` excludes your approached companies from search and CSV.
 `bcorp` / `esrs` take `yes` or `no`. `industry` takes a section letter (`C`) or a code (`10`, `1050`);
 a section or division includes everything below it.
 

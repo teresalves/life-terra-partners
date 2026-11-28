@@ -73,6 +73,7 @@ function readForm() {
     bcorp: data.get("bcorp"),
     esrs: data.get("esrs"),
     industry: data.get("industry") || "",
+    hide: data.get("hide") ? "1" : "0",
     sort: $("#sort").value,
   };
 }
@@ -87,6 +88,7 @@ function writeForm(s) {
     form.querySelector(`[name=${name}][value=${value}]`).checked = true;
   }
   form.industry.value = s.industry ?? "";
+  form.hide.checked = s.hide === "1";
   $("#sort").value = s.sort ?? "revenue_desc";
   $("#custom-range").hidden = form.band.value !== "custom";
 }
@@ -104,13 +106,14 @@ function apiParams(s) {
   if (s.bcorp !== "any") p.set("bcorp", s.bcorp);
   if (s.esrs !== "any") p.set("esrs", s.esrs);
   if (s.industry) p.set("industry", s.industry);
+  if (s.hide === "1") p.set("hideApproached", "true");
   p.set("sort", s.sort);
   return p;
 }
 
 function syncUrl(s) {
   const q = new URLSearchParams();
-  const defaults = { band: "any", min: "", max: "", est: "1", bcorp: "any", esrs: "any", industry: "", sort: "revenue_desc" };
+  const defaults = { band: "any", min: "", max: "", est: "1", bcorp: "any", esrs: "any", industry: "", hide: "0", sort: "revenue_desc" };
   for (const [k, v] of Object.entries(s)) if (v !== defaults[k]) q.set(k, v);
   if (page) q.set("page", page);
   history.replaceState(null, "", q.size ? `?${q}` : location.pathname);
@@ -156,7 +159,12 @@ function render({ total, results }) {
                 "div",
                 { class: "company-cell" },
                 el("span", { class: "avatar", "aria-hidden": "true" }, initials(c.name)),
-                el("div", {}, el("div", { class: "name" }, c.name), el("div", { class: "sub" }, `${countryName(c.country)} · ${c.website_domain ?? "no website"}`)),
+                el(
+                  "div",
+                  {},
+                  el("div", { class: "name" }, c.name, c.approached_at ? el("span", { class: "pill contacted", title: `Approached on ${fmtDate(c.approached_at)}` }, "Approached") : null),
+                  el("div", { class: "sub" }, `${countryName(c.country)} · ${c.website_domain ?? "no website"}`),
+                ),
               ),
             ),
             el("td", { class: "wrap sub" }, c.industry ?? "—"),
@@ -202,6 +210,9 @@ async function openDetail(id) {
 
   $("#detail-body").replaceChildren(
     el("p", { class: "lead" }, c.description ?? "No description yet."),
+
+    el("h3", {}, "Outreach"),
+    outreachBlock(c),
 
     el("h3", {}, "Sustainability officer"),
     el("div", {}, officerBlock(c)),
@@ -253,6 +264,48 @@ function profileFacts(c, revenue) {
       el("dd", {}, c.industries.length ? c.industries.map((i) => el("div", {}, `${i.section} ${i.section_name} › ${i.code} ${i.name}${i.is_primary ? "" : " (secondary)"}`)) : "—"),
       el("dt", {}, "Legal ID"), el("dd", {}, c.legal_id ?? "—"),
   );
+}
+
+/** Mark / unmark the company as approached by the logged-in user. */
+function outreachBlock(c) {
+  const box = el("div", { class: "outreach-box" });
+  const call = (method, body) =>
+    fetch(`/api/companies/${c.id}/approach`, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+
+  const draw = () => {
+    if (c.approach) {
+      box.replaceChildren(
+        el(
+          "div",
+          { class: "outreach-row" },
+          el("div", {}, el("span", { class: "pill contacted" }, "Approached"), el("span", { class: "sub" }, ` on ${fmtDate(c.approach.approached_at)}`)),
+          el("button", { type: "button", class: "secondary small", onclick: async () => {
+            const res = await call("DELETE");
+            if (res.ok) { c.approach = null; draw(); search(); }
+          } }, "Undo"),
+        ),
+        c.approach.note ? el("p", { class: "outreach-note" }, c.approach.note) : null,
+      );
+      return;
+    }
+    const note = el("input", { type: "text", class: "note-inline", maxlength: "1000", placeholder: "Note (optional), e.g. emailed the ESG manager", "aria-label": "Outreach note" });
+    const button = el("button", { type: "button", class: "small", onclick: async () => {
+      button.disabled = true;
+      const res = await call("PUT", { note: note.value });
+      if (res.ok) { c.approach = await res.json(); draw(); search(); } else button.disabled = false;
+    } }, "Mark as approached");
+    note.addEventListener("keydown", (e) => e.key === "Enter" && button.click());
+    box.replaceChildren(
+      el("div", { class: "outreach-row" }, note, button),
+      el("p", { class: "sub" }, "Approached companies are listed in My outreach and can be hidden from Search."),
+    );
+  };
+  draw();
+  return box;
 }
 
 function officerBlock(c) {

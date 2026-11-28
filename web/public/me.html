@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Partner Finder · My outreach</title>
+  <link rel="icon" href="/img/icon.png">
+  <link rel="preload" href="/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css?v=4">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <img src="/img/life-terra-logo.png" alt="Life Terra" width="59" height="52">
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="brand-name">Partner Finder<span class="brand-tag">Donor &amp; partner research</span></span>
+      </a>
+      <nav class="tabs" aria-label="Pages">
+        <a href="/">Overview</a>
+        <a href="/search">Search</a>
+        <a href="/me" aria-current="page">My outreach</a>
+      </nav>
+      <p id="meta" class="meta"></p>
+      <div class="user"><span id="user-name" class="user-name"></span><button id="logout" type="button" class="link-button">Log out</button></div>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <h1>My outreach</h1>
+      <p>Companies you've already approached. They're hidden from Search when "Hide companies I've approached" is on.</p>
+    </div>
+
+    <div class="results-head">
+      <p id="count" aria-live="polite"></p>
+      <a class="button secondary" href="/search">Find more companies <span aria-hidden="true">→</span></a>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table class="results outreach">
+          <thead>
+            <tr>
+              <th>Company</th>
+              <th>Sustainability contact</th>
+              <th>Approached</th>
+              <th>Note</th>
+              <th><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script src="/session.js?v=4" type="module"></script>
+  <script src="/me.js?v=4" type="module"></script>
+</body>
+</html>

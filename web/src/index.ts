@@ -1,7 +1,12 @@
-export interface Env {
+import { checkCredentials, clearCookie, currentUser, sessionCookie, type AuthEnv } from "./auth";
+
+export interface Env extends AuthEnv {
   DB: D1Database;
   ASSETS: Fetcher;
 }
+
+// Reachable without logging in: the login page and what it needs to render
+const PUBLIC_PATHS = /^\/(login|login\.html|login\.js|styles\.css|fonts\/[\w.-]+|img\/[\w.-]+)$/;
 
 const PAGE_SIZE_MAX = 100;
 const CSV_ROW_LIMIT = 5000;
@@ -15,18 +20,45 @@ const SORTS: Record<string, string> = {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
-    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
-    if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    const path = url.pathname;
+    const method = req.method;
+    const secure = url.protocol === "https:";
 
     try {
-      const path = url.pathname;
-      if (path === "/api/industries") return await listIndustries(env);
-      if (path === "/api/meta") return await meta(env);
-      if (path === "/api/stats") return await stats(env);
-      if (path === "/api/companies") return await searchCompanies(url.searchParams, env);
-      if (path === "/api/companies.csv") return await exportCsv(url.searchParams, env);
-      const m = path.match(/^\/api\/companies\/(\d+)$/);
-      if (m) return await getCompany(Number(m[1]), env);
+      // Mutating requests must come from this site (CSRF protection on top of SameSite cookies)
+      if (method !== "GET" && method !== "HEAD" && req.headers.get("Origin") !== url.origin) {
+        return json({ error: "Bad origin" }, 403);
+      }
+
+      if (path === "/api/login" && method === "POST") return await login(req, env, secure);
+      if (path === "/api/logout" && method === "POST") return json({ ok: true }, 200, { "Set-Cookie": clearCookie(secure) });
+      if (PUBLIC_PATHS.test(path)) return env.ASSETS.fetch(req);
+
+      const user = await currentUser(env, req);
+      if (!user) {
+        if (path.startsWith("/api/")) return json({ error: "Not logged in" }, 401);
+        const next = encodeURIComponent(path + url.search);
+        return Response.redirect(`${url.origin}/login?next=${next}`, 302);
+      }
+
+      if (!path.startsWith("/api/")) return env.ASSETS.fetch(req);
+
+      if (method === "GET") {
+        if (path === "/api/session") return json({ user });
+        if (path === "/api/industries") return await listIndustries(env);
+        if (path === "/api/meta") return await meta(env);
+        if (path === "/api/stats") return await stats(env);
+        if (path === "/api/companies") return await searchCompanies(url.searchParams, env, user);
+        if (path === "/api/companies.csv") return await exportCsv(url.searchParams, env, user);
+        if (path === "/api/approaches") return await listApproaches(env, user);
+        const m = path.match(/^\/api\/companies\/(\d+)$/);
+        if (m) return await getCompany(Number(m[1]), env, user);
+      }
+
+      const a = path.match(/^\/api\/companies\/(\d+)\/approach$/);
+      if (a && method === "PUT") return await markApproached(req, Number(a[1]), env, user);
+      if (a && method === "DELETE") return await unmarkApproached(Number(a[1]), env, user);
+
       return json({ error: "Not found" }, 404);
     } catch (err) {
       console.error(err);
@@ -35,6 +67,56 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
+// ---------- Auth ----------
+
+async function login(req: Request, env: Env, secure: boolean): Promise<Response> {
+  const body = (await req.json().catch(() => null)) as { username?: unknown; password?: unknown } | null;
+  const username = typeof body?.username === "string" ? body.username.trim() : "";
+  const password = typeof body?.password === "string" ? body.password : "";
+  if (!(await checkCredentials(env, username, password))) {
+    return json({ error: "Wrong username or password" }, 401);
+  }
+  return json({ user: username }, 200, { "Set-Cookie": await sessionCookie(env, username, secure) });
+}
+
+// ---------- Outreach ("approached" companies, per user) ----------
+
+async function listApproaches(env: Env, user: string): Promise<Response> {
+  const { results } = await env.DB.prepare(
+    `SELECT c.id, c.name, c.country, c.website_domain, c.email, c.phone, c.revenue_eur, c.revenue_is_estimate,
+            c.is_bcorp, c.has_esrs_report, c.sustainability_officer_status,
+            ${PRIMARY_INDUSTRY_SQL} AS industry,
+            (SELECT k.name || COALESCE(' · ' || k.role, '') FROM company_contacts k WHERE k.company_id = c.id ORDER BY k.id LIMIT 1) AS officer,
+            (SELECT k.email FROM company_contacts k WHERE k.company_id = c.id ORDER BY k.id LIMIT 1) AS officer_email,
+            a.approached_at, a.note
+     FROM approaches a JOIN companies c ON c.id = a.company_id
+     WHERE a.username = ?
+     ORDER BY a.approached_at DESC`,
+  )
+    .bind(user)
+    .all();
+  return json(results);
+}
+
+async function markApproached(req: Request, id: number, env: Env, user: string): Promise<Response> {
+  const body = (await req.json().catch(() => ({}))) as { note?: unknown };
+  const note = typeof body.note === "string" && body.note.trim() ? body.note.trim().slice(0, 1000) : null;
+  const row = await env.DB.prepare(
+    `INSERT INTO approaches (username, company_id, note)
+     SELECT ?, id, ? FROM companies WHERE id = ?
+     ON CONFLICT (username, company_id) DO UPDATE SET note = excluded.note
+     RETURNING approached_at, note`,
+  )
+    .bind(user, note, id)
+    .first();
+  return row ? json(row) : json({ error: "Not found" }, 404);
+}
+
+async function unmarkApproached(id: number, env: Env, user: string): Promise<Response> {
+  await env.DB.prepare("DELETE FROM approaches WHERE username = ? AND company_id = ?").bind(user, id).run();
+  return json({ ok: true });
+}
+
 // ---------- Filters (deterministic: every value is bound, never interpolated) ----------
 
 interface Filters {
@@ -42,9 +124,14 @@ interface Filters {
   args: unknown[];
 }
 
-function buildFilters(p: URLSearchParams): Filters {
+function buildFilters(p: URLSearchParams, user: string): Filters {
   const where: string[] = [];
   const args: unknown[] = [];
+
+  if (p.get("hideApproached") === "true") {
+    where.push("c.id NOT IN (SELECT company_id FROM approaches WHERE username = ?)");
+    args.push(user);
+  }
 
   const num = (key: string): number | null => {
     const v = p.get(key);
@@ -99,8 +186,8 @@ const PRIMARY_INDUSTRY_SQL = `(SELECT i.code || ' · ' || i.name FROM company_in
 
 // ---------- Handlers ----------
 
-async function searchCompanies(p: URLSearchParams, env: Env): Promise<Response> {
-  const { where, args } = buildFilters(p);
+async function searchCompanies(p: URLSearchParams, env: Env, user: string): Promise<Response> {
+  const { where, args } = buildFilters(p, user);
   const pageSize = Math.min(PAGE_SIZE_MAX, Math.max(1, Number(p.get("pageSize")) || 25));
   const page = Math.max(0, Math.floor(Number(p.get("page")) || 0));
   const order = SORTS[p.get("sort") ?? ""] ?? SORTS.revenue_desc;
@@ -110,19 +197,20 @@ async function searchCompanies(p: URLSearchParams, env: Env): Promise<Response> 
     env.DB.prepare(
       `SELECT c.id, c.name, c.country, c.website_domain, c.revenue_eur, c.revenue_year,
               c.revenue_is_estimate, c.is_bcorp, c.has_esrs_report, c.esrs_report_year,
-              c.sustainability_officer_status, ${PRIMARY_INDUSTRY_SQL} AS industry
+              c.sustainability_officer_status, ${PRIMARY_INDUSTRY_SQL} AS industry,
+              (SELECT a.approached_at FROM approaches a WHERE a.username = ? AND a.company_id = c.id) AS approached_at
        FROM companies c ${where}
        ORDER BY ${order}
        LIMIT ? OFFSET ?`,
-    ).bind(...args, pageSize, page * pageSize),
+    ).bind(user, ...args, pageSize, page * pageSize),
   ]);
 
   const total = (count.results[0] as { n: number }).n;
   return json({ total, page, pageSize, results: rows.results });
 }
 
-async function getCompany(id: number, env: Env): Promise<Response> {
-  const [company, contacts, social, industries, sources] = await env.DB.batch([
+async function getCompany(id: number, env: Env, user: string): Promise<Response> {
+  const [company, contacts, social, industries, sources, approach] = await env.DB.batch([
     env.DB.prepare("SELECT * FROM companies WHERE id = ?").bind(id),
     env.DB.prepare(
       "SELECT name, role, email, phone, linkedin_url, source_url, collected_at FROM company_contacts WHERE company_id = ? ORDER BY id",
@@ -136,6 +224,7 @@ async function getCompany(id: number, env: Env): Promise<Response> {
        WHERE ci.company_id = ? ORDER BY ci.is_primary DESC, i.code`,
     ).bind(id),
     env.DB.prepare("SELECT field, source, source_url, fetched_at FROM field_sources WHERE company_id = ? ORDER BY field").bind(id),
+    env.DB.prepare("SELECT approached_at, note FROM approaches WHERE username = ? AND company_id = ?").bind(user, id),
   ]);
 
   if (!company.results.length) return json({ error: "Not found" }, 404);
@@ -145,6 +234,7 @@ async function getCompany(id: number, env: Env): Promise<Response> {
     social: social.results,
     industries: industries.results,
     sources: sources.results,
+    approach: approach.results[0] ?? null,
   });
 }
 
@@ -227,8 +317,8 @@ async function stats(env: Env): Promise<Response> {
   });
 }
 
-async function exportCsv(p: URLSearchParams, env: Env): Promise<Response> {
-  const { where, args } = buildFilters(p);
+async function exportCsv(p: URLSearchParams, env: Env, user: string): Promise<Response> {
+  const { where, args } = buildFilters(p, user);
   const order = SORTS[p.get("sort") ?? ""] ?? SORTS.revenue_desc;
   const { results } = await env.DB.prepare(
     `SELECT c.name, c.country, c.website_domain AS website, c.email, c.phone, c.description,

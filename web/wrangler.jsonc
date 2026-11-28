@@ -5,11 +5,13 @@
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
 
-  // Static frontend in ./public. Only /api/* runs the Worker; everything else is served as a file.
+  // Static frontend in ./public. The Worker runs first on every request so it can require a login;
+  // it serves files through the ASSETS binding once the session is checked.
+  // Secrets (set with `wrangler secret put`, or in .dev.vars locally): ADMIN_USERNAME, ADMIN_PASSWORD, SESSION_SECRET
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": true
   },
 
   "d1_databases": [
